@@ -1,0 +1,139 @@
+/* Battery gauge for the Drevo Seer PRO, hooked into stock firmware V1.10.
+ * Fn+B in wireless mode measures the MCU's supply, which follows the battery.
+ * Built by build.py. No calls between functions here: the code is not linked. */
+typedef unsigned char u8;
+typedef unsigned short u16;
+typedef unsigned int u32;
+#define V8(a) (*(volatile u8 *)(a))
+#define V16(a) (*(volatile u16 *)(a))
+#define V32(a) (*(volatile u32 *)(a))
+#define CALL(a) ((void (*)(void))((a) | 1))()
+
+/* stock variables */
+#define KEY_CODE 0x2000013a
+#define FN_HELD 0x2000014c
+#define KEY_DOWN 0x2000014d
+#define WIRELESS 0x200001e4
+#define LED_R 0x20000968
+#define LED_G 0x20000a64
+#define LED_B 0x20000b60
+#define LED_KEY_1 0x16 /* keys 1..0 are 0x16..0x1f */
+
+/* our state: above the stock stack top (0x200015a8), so not zeroed at boot.
+ * The magic half keeps power-on garbage from lighting the gauge. */
+#define TIMER 0x200015b0
+#define KEYS 0x200015b4 /* how many keys to light, 0 = measurement failed */
+#define BACKGROUND 0x200015b8 /* stock colours of keys 1..0: ten u16 each for R, G, B */
+#define MAGIC 0xba770000u
+
+/* animation, in 2 ms ticks */
+#define SHOW_TICKS 1750
+#define FADE_IN 128
+#define FILL_START 64
+#define FILL_STEP 32 /* delay from one key to the next */
+#define FILL_END (FILL_START + 10 * FILL_STEP + 128)
+#define FADE_OUT 256
+#define BREATH 512 /* one breathing cycle, see hook_draw */
+#define TRACK 8 /* faint white on the unlit keys, so the full scale is visible */
+
+/* The LED interrupt loads 18 phases in turn (six rows each for R, G, B). Number-row phases are 1, 7, 13. */
+#define SCAN_PHASE 0x20000262
+#define SAFE_PHASES 0xc30c /* 2, 3, 8, 9, 14, 15: number row not due for several phases */
+
+#define AHBCLKEN 0x4005e000
+#define ADC_CLOCK (1u << 11)
+#define ADC_ADM 0x40026000
+#define ADC_ADB 0x40026004
+/* AIN16 (internal 2 V reference), VDD as full scale, 12 bit, PCLK/16, enabled */
+#define ADC_SETUP 0x18d90
+#define ADC_START (1u << 6)
+#define ADC_DONE (1u << 5)
+#define SAMPLES 16 /* averages out the backlight's load ripple */
+/* sum of all readings at a given supply voltage; a lower sum is a higher voltage */
+#define SUM_AT(mv) (SAMPLES * 2000u * 4096u / (mv))
+/* estimated for a lithium cell under load, not calibrated on a full discharge */
+#define HIGH_MV 3850
+#define LOW_MV 3650
+
+/* replaces "r0 = KEY_CODE" at 0x3720; returning 0 drops the key */
+u32 hook_key(void) {
+  u32 code = V8(KEY_CODE), sum = 0, i, wait;
+  /* key-up always passes, so a B pressed before Fn cannot get stuck */
+  if (code != 0x05 || !V8(FN_HELD) || !V8(KEY_DOWN) || V8(WIRELESS) != 1) return code;
+  V32(AHBCLKEN) |= ADC_CLOCK;
+  V32(ADC_ADM) = ADC_SETUP;
+  for (i = 0; i < SAMPLES; i++) {
+    for (wait = 0; wait < 2400; wait++) __asm__ volatile("nop"); /* ADC needs 100 us after enabling */
+    V32(ADC_ADM) |= ADC_START;
+    for (wait = 0; wait < 5000 && !(V32(ADC_ADM) & ADC_DONE); wait++) {}
+    if (wait == 5000) break;
+    sum += V32(ADC_ADB) & 0xfff;
+  }
+  V32(ADC_ADM) = 0;
+  V32(AHBCLKEN) &= ~ADC_CLOCK;
+  V8(KEYS) = i < SAMPLES ? 0 : sum <= SUM_AT(HIGH_MV) ? 10 : sum <= SUM_AT(LOW_MV) ? 7 : 3;
+  wait = V32(TIMER);
+  if (wait <= MAGIC || wait > (MAGIC | SHOW_TICKS)) V32(TIMER) = MAGIC | SHOW_TICKS;
+  /* pressed again near the end: hold for one more breathing cycle, so nothing jumps */
+  else if (wait <= (MAGIC | (SHOW_TICKS - FILL_END - BREATH))) V32(TIMER) = wait + BREATH;
+  V8(KEY_CODE) = 0;
+  return 0;
+}
+
+/* replaces the stock render call at 0xe0a8, once per lighting-effect frame */
+void hook_render(void) {
+  u32 t = V32(TIMER), i;
+  /* the render briefly puts stock colours back: do it while the number row is not being loaded */
+  if (t > MAGIC && t <= (MAGIC | SHOW_TICKS))
+    for (i = 0; i < 6000 && !(SAFE_PHASES >> V8(SCAN_PHASE) & 1); i++) {}
+  CALL(0xa59e);
+  for (i = 0; i < 20; i += 2) {
+    V16(BACKGROUND + i) = V16(LED_R + LED_KEY_1 * 2 + i);
+    V16(BACKGROUND + 20 + i) = V16(LED_G + LED_KEY_1 * 2 + i);
+    V16(BACKGROUND + 40 + i) = V16(LED_B + LED_KEY_1 * 2 + i);
+  }
+}
+
+/* replaces the call at 0xe0ae, on every main-loop pass, so the speed of the
+ * lighting effect does not limit the animation */
+void hook_draw(void) {
+  u32 t, age, keys, color, fade, i, c;
+  CALL(0xa546);
+  t = V32(TIMER);
+  if (t <= MAGIC || t > (MAGIC | SHOW_TICKS)) return;
+  t -= MAGIC;
+  age = SHOW_TICKS - t;
+  fade = age < FADE_IN ? age * (256 / FADE_IN) : t < FADE_OUT ? t : 256;
+  keys = V8(KEYS);
+  color = keys == 10 ? 0x00ff00 : keys == 7 ? 0xff6000 : keys == 3 ? 0xff0000 : 0x0000ff; /* blue: measurement failed */
+  if (!keys) keys = 1;
+  for (i = 0; i < 10; i++) {
+    u32 start = FILL_START + i * FILL_STEP, level = 0, white = 0, track;
+    if (i < keys && age > start) {
+      u32 x = age - start;
+      level = x < 64 ? x * 4 : 256;
+      level = level * level >> 8; /* the eye is more sensitive to dim light */
+      if (x < 128) white = 128 - x; /* each key arrives pale, then settles */
+      if (keys == 3) { /* low: breathe */
+        u32 p = age >> 1 & 255;
+        level = level * (256 - (p < 128 ? p : 255 - p)) >> 8;
+      }
+    }
+    track = TRACK * (256 - level) >> 8;
+    for (c = 0; c < 3; c++) {
+      u32 v = color >> (16 - 8 * c) & 255;
+      v = (v + ((255 - v) * white >> 8)) * level >> 8;
+      if (v < track) v = track;
+      V16(LED_R + c * (LED_G - LED_R) + (LED_KEY_1 + i) * 2) =
+          (V16(BACKGROUND + c * 20 + i * 2) * (256 - fade) + v * fade) >> 8;
+    }
+  }
+}
+
+/* replaces the indicator timer call at 0x06f0 (interrupt context) */
+void hook_tick(void) {
+  u32 t;
+  CALL(0xe504);
+  t = V32(TIMER);
+  if (t > MAGIC && t <= (MAGIC | SHOW_TICKS)) V32(TIMER) = t - 1;
+}
