@@ -52,3 +52,7 @@ Drevo's firmware is not included, because it is their copyright. The build scrip
 supply the right file.
 
 This project is not affiliated with Drevo.
+
+## License
+
+[MIT](LICENSE). It covers the code in this repository, not Drevo's firmware.
