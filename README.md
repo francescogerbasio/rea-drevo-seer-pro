@@ -28,10 +28,12 @@ battery cue it ever had is an Fn key that flashes when the charge is already low
    compare that supply with its internal 2 V reference. No soldering is needed.
 5. **Drew the gauge.** The first version flashed by too fast, so it now fills key by key, holds, and
    fades back to the normal lighting.
-6. **Tested it** by running the stock and patched firmware side by side in an emulator, then flashed it to
+6. **Stopped the colour flickering.** Near a limit it could jump from amber back to green, so going back
+   up a level now needs a clearly higher voltage.
+7. **Tested it** by running the stock and patched firmware side by side in an emulator, then flashed it to
    a real keyboard.
 
-The patch adds 752 bytes in unused flash and changes 15 bytes of the original firmware.
+The patch adds 788 bytes in unused flash and changes 15 bytes of the original firmware.
 
 ## Status
 

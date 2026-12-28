@@ -22,7 +22,7 @@ typedef unsigned int u32;
 /* our state: above the stock stack top (0x200015a8), so not zeroed at boot.
  * The magic half keeps power-on garbage from lighting the gauge. */
 #define TIMER 0x200015b0
-#define KEYS 0x200015b4 /* how many keys to light, 0 = measurement failed */
+#define KEYS 0x200015b4 /* how many keys to light, 0 = measurement failed; kept as the last level */
 #define BACKGROUND 0x200015b8 /* stock colours of keys 1..0: ten u16 each for R, G, B */
 #define MAGIC 0xba770000u
 
@@ -48,16 +48,17 @@ typedef unsigned int u32;
 #define ADC_SETUP 0x18d90
 #define ADC_START (1u << 6)
 #define ADC_DONE (1u << 5)
-#define SAMPLES 16 /* averages out the backlight's load ripple */
+#define SAMPLES 64 /* averages out the backlight's load ripple; the stock watchdog runs, so keep this short */
 /* sum of all readings at a given supply voltage; a lower sum is a higher voltage */
 #define SUM_AT(mv) (SAMPLES * 2000u * 4096u / (mv))
 /* estimated for a lithium cell under load, not calibrated on a full discharge */
 #define HIGH_MV 3850
 #define LOW_MV 3650
+#define RISE_MV 60 /* extra voltage needed to go back up a level, so the colour does not flicker at a limit */
 
 /* replaces "r0 = KEY_CODE" at 0x3720; returning 0 drops the key */
 u32 hook_key(void) {
-  u32 code = V8(KEY_CODE), sum = 0, i, wait;
+  u32 code = V8(KEY_CODE), sum = 0, last = V8(KEYS), i, wait;
   /* key-up always passes, so a B pressed before Fn cannot get stuck */
   if (code != 0x05 || !V8(FN_HELD) || !V8(KEY_DOWN) || V8(WIRELESS) != 1) return code;
   V32(AHBCLKEN) |= ADC_CLOCK;
@@ -71,7 +72,9 @@ u32 hook_key(void) {
   }
   V32(ADC_ADM) = 0;
   V32(AHBCLKEN) &= ~ADC_CLOCK;
-  V8(KEYS) = i < SAMPLES ? 0 : sum <= SUM_AT(HIGH_MV) ? 10 : sum <= SUM_AT(LOW_MV) ? 7 : 3;
+  V8(KEYS) = i < SAMPLES ? 0
+           : sum <= (last == 7 || last == 3 ? SUM_AT(HIGH_MV + RISE_MV) : SUM_AT(HIGH_MV)) ? 10
+           : sum <= (last == 3 ? SUM_AT(LOW_MV + RISE_MV) : SUM_AT(LOW_MV)) ? 7 : 3;
   wait = V32(TIMER);
   if (wait <= MAGIC || wait > (MAGIC | SHOW_TICKS)) V32(TIMER) = MAGIC | SHOW_TICKS;
   /* pressed again near the end: hold for one more breathing cycle, so nothing jumps */

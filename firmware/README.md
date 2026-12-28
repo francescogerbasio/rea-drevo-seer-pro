@@ -11,6 +11,8 @@ a rough level on the number row: the bar fills key by key, holds, then fades bac
 | 1, blue | the measurement failed |
 
 - The limits are estimates for a lithium cell under load. They are not calibrated on a full discharge.
+- After amber or red, going back up a level needs 0.06 V more than the limit, so the colour does not
+  flicker near a limit. After a short charge it can therefore stay a level low.
 - With the cable in, the charger raises the voltage, so the gauge reads high.
 - In wireless mode Fn+B no longer types `b`. Wired mode is unchanged.
 

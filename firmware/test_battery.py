@@ -46,10 +46,10 @@ class Mcu:
         return [tuple(c[i] for c in rgb) for i in range(10)]
 
 
-def pressed(volts):
-    """Fn+B in wireless mode with the supply at `volts`; None = the ADC never answers."""
+def pressed(volts, last=0):
+    """Fn+B in wireless mode with the supply at `volts`; None = the ADC never answers. `last` = keys lit last time."""
     m, busy, m.starts = Mcu(NEW), [], 0
-    m.set(0x4005E000, 0x0F, 0x10, 0, 1); m.set(0x200001E4, 1); m.set(0x200001D3, 1)
+    m.set(0x4005E000, 0x0F, 0x10, 0, 1); m.set(0x200001E4, 1); m.set(0x200001D3, 1); m.set(0x200015B4, last)
     def write(u, t, a, n, v, d):  # a result needs clock on, ADC already enabled, then start
         if v & 0x40:
             assert u.mem_read(0x4005E001, 1)[0] & 8 and int.from_bytes(u.mem_read(0x40026000, 4), "little") & ~0x20 == v & ~0x60 == 0x18D90
@@ -66,7 +66,7 @@ def pressed(volts):
 
 def test_fn_b_measures_and_drops_key():
     m = pressed(3.81)
-    assert m.starts == 16
+    assert m.starts == 64
     assert m.get(0x40026000, 4) == bytes(4) and m.get(0x4005E000, 4) == b"\x0f\x10\0\1"  # ADC off again
     assert m.get(0x2000013A) == b"\0" and m.get(0x2000015E) == b"\0" and m.get(0x20000163, 8) == bytes(8)
     assert m.get(0x200001C4) == b"\0"  # no radio command
@@ -96,6 +96,16 @@ def test_gauge():
         for _ in range(1750): m.run(0x06F0, 0x06F4)
         assert m.get(0x200015B0, 4) == b"\0\0\x77\xba"
         m.leds(); assert m.row() == [(0, 0, 0)] * 10  # expired: stock colours again
+
+
+def test_level_does_not_flicker():
+    """After amber or red, going back up needs a clearly higher voltage; going down does not."""
+    for last, volts, want in ((7, 3.86, 7), (7, 3.90, 7), (7, 3.92, 10), (7, 3.64, 3),
+                              (3, 3.66, 3), (3, 3.70, 3), (3, 3.72, 7), (3, 3.90, 7), (3, 3.92, 10),
+                              (10, 3.86, 10), (10, 3.84, 7), (10, 3.64, 3),
+                              (0xA5, 3.86, 10), (0xA5, 3.84, 7), (0xA5, 3.66, 7)):  # power-on garbage
+        assert pressed(volts, last).get(0x200015B4) == bytes([want]), (last, volts)
+    assert pressed(None, 7).get(0x200015B4) == b"\0"
 
 
 def test_animation():
@@ -141,6 +151,6 @@ def attempt(m, *k):
 
 
 if __name__ == "__main__":
-    for f in (test_fn_b_measures_and_drops_key, test_wired_mode_matches_stock, test_gauge, test_animation, test_same_as_stock_otherwise):
+    for f in (test_fn_b_measures_and_drops_key, test_wired_mode_matches_stock, test_gauge, test_level_does_not_flicker, test_animation, test_same_as_stock_otherwise):
         f(); print("ok", f.__name__)
     print("key comparisons:", SEEN)
