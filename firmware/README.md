@@ -16,8 +16,8 @@ a rough level on the number row: the bar fills key by key, holds, then fades bac
 
 The other number-row keys show a faint white track. Pressing Fn+B again near the end holds the bar for about one more second.
 
-Status: flashed and working on one V1.10 keyboard since 2026-12-28, animation included. The amber and
-red levels have not been confirmed on hardware.
+Status: flashed and working on one V1.10 keyboard since 2026-12-28, animation included. Green and
+amber are confirmed on hardware; red is not yet.
 
 ## How it measures
 

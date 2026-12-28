@@ -37,7 +37,7 @@ The patch adds 752 bytes in unused flash and changes 15 bytes of the original fi
 
 Working on one keyboard with firmware V1.10.
 
-- Green and the animation are confirmed on the keyboard. Amber and red are only tested in the emulator.
+- Green, amber and the animation are confirmed on the keyboard. Red is only tested in the emulator.
 - The voltage limits are estimates, not calibrated on a full discharge.
 - With the cable in, the gauge reads high.
 - Going back to the stock firmware has not been tested.
