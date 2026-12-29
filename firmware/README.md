@@ -23,8 +23,8 @@ keyboard, a brighter effect moved the amber value from 3.87 to 3.77 V while the 
 
 The other number-row keys show a faint white track. Pressing Fn+B again near the end holds the bar for about one more second.
 
-Status: flashed and working on one V1.10 keyboard since 2026-12-28, animation included. Green and
-Fn+V are confirmed on hardware with the current version, amber only with an earlier one, red not yet.
+Status: flashed and working on one V1.10 keyboard since 2026-12-28, animation included. Green,
+amber (at 3.84 to 3.85 V) and Fn+V are confirmed on hardware, red not yet.
 
 ## How it measures
 

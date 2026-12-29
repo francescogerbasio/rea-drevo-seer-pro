@@ -42,8 +42,8 @@ The patch adds 1232 bytes in unused flash and changes 15 bytes of the original f
 
 Working on one keyboard with firmware V1.10.
 
-- Green, the animation and Fn+V are confirmed on the keyboard. Amber was seen with an earlier version, before
-  the LEDs went off while measuring. Red is only tested in the emulator.
+- Green, amber, the animation and Fn+V are confirmed on the keyboard. The bar turned amber at 3.84 to 3.85 V, as
+  intended. Red is only tested in the emulator.
 - The voltage limits are estimates, not calibrated on a full discharge.
 - With the cable in, the gauge reads high.
 - Going back to the stock firmware has not been tested.
