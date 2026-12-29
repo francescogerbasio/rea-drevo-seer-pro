@@ -1,5 +1,6 @@
 /* Battery gauge for the Drevo Seer PRO, hooked into stock firmware V1.10.
  * Fn+B in wireless mode measures the MCU's supply, which follows the battery.
+ * Fn+V shows that voltage: three white digits with the LEDs off, three amber ones with them on.
  * Built by build.py. No calls between functions here: the code is not linked. */
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -24,6 +25,10 @@ typedef unsigned int u32;
 #define TIMER 0x200015b0
 #define KEYS 0x200015b4 /* how many keys to light, 0 = measurement failed; kept as the last level */
 #define BACKGROUND 0x200015b8 /* stock colours of keys 1..0: ten u16 each for R, G, B */
+#define SAVED 0x20001600 /* copy of the LED buffers while the LEDs are off, up to 0x200018f4 */
+#define LED_WORDS 189 /* the R, G and B buffers are contiguous: 3 * 126 u16 */
+#define VOLTS 0x200018f4 /* 1 = showing the voltage, 0 = the bar */
+#define DIGITS 0x200018f8 /* six u8: volts, tenths, hundredths, LEDs off then on */
 #define MAGIC 0xba770000u
 
 /* animation, in 2 ms ticks */
@@ -34,6 +39,10 @@ typedef unsigned int u32;
 #define FILL_END (FILL_START + 10 * FILL_STEP + 128)
 #define FADE_OUT 256
 #define BREATH 512 /* one breathing cycle, see hook_draw */
+#define DIGIT_TICKS 350 /* each digit: lit for DIGIT_LIT, then dark, so repeated digits can be told apart */
+#define DIGIT_LIT 250
+#define DIGIT_PAUSE 250 /* extra, between the two voltages */
+#define VOLT_TICKS (FADE_IN + 6 * DIGIT_TICKS + DIGIT_PAUSE + FADE_OUT)
 #define TRACK 8 /* faint white on the unlit keys, so the full scale is visible */
 
 /* The LED interrupt loads 18 phases in turn (six rows each for R, G, B). Number-row phases are 1, 7, 13. */
@@ -48,37 +57,68 @@ typedef unsigned int u32;
 #define ADC_SETUP 0x18d90
 #define ADC_START (1u << 6)
 #define ADC_DONE (1u << 5)
-#define SAMPLES 64 /* averages out the backlight's load ripple; the stock watchdog runs, so keep this short */
+#define SAMPLES 32 /* the stock watchdog runs and the LEDs are off meanwhile, so keep this short */
+#define SETTLE 48000 /* loops, 4 to 5 ms: a full LED scan (2.3 ms), then time for the voltage to recover */
 /* sum of all readings at a given supply voltage; a lower sum is a higher voltage */
 #define SUM_AT(mv) (SAMPLES * 2000u * 4096u / (mv))
-/* estimated for a lithium cell under load, not calibrated on a full discharge */
+/* estimated for a lithium cell with the LEDs off, not calibrated on a full discharge */
 #define HIGH_MV 3850
-#define LOW_MV 3650
+#define LOW_MV 3700
 #define RISE_MV 60 /* extra voltage needed to go back up a level, so the colour does not flicker at a limit */
 
 /* replaces "r0 = KEY_CODE" at 0x3720; returning 0 drops the key */
 u32 hook_key(void) {
-  u32 code = V8(KEY_CODE), sum = 0, last = V8(KEYS), i, wait;
-  /* key-up always passes, so a B pressed before Fn cannot get stuck */
-  if (code != 0x05 || !V8(FN_HELD) || !V8(KEY_DOWN) || V8(WIRELESS) != 1) return code;
+  u32 code = V8(KEY_CODE), volts = code == 0x19, sum = 0, last = V8(KEYS), i, wait, pass;
+  /* key-up always passes, so a B or V pressed before Fn cannot get stuck */
+  if ((code != 0x05 && !volts) || !V8(FN_HELD) || !V8(KEY_DOWN) || V8(WIRELESS) != 1) return code;
+  wait = V32(TIMER);
+  if (wait > MAGIC && wait <= (MAGIC | VOLT_TICKS) && V8(VOLTS) == volts) { /* already showing: no new measurement, it would blink the bar */
+    /* bar near the end: hold for one more breathing cycle, so nothing jumps */
+    if (!volts && wait <= (MAGIC | (SHOW_TICKS - FILL_END - BREATH))) V32(TIMER) = wait + BREATH;
+    V8(KEY_CODE) = 0;
+    return 0;
+  }
   V32(AHBCLKEN) |= ADC_CLOCK;
-  V32(ADC_ADM) = ADC_SETUP;
-  for (i = 0; i < SAMPLES; i++) {
-    for (wait = 0; wait < 2400; wait++) __asm__ volatile("nop"); /* ADC needs 100 us after enabling */
-    V32(ADC_ADM) |= ADC_START;
-    for (wait = 0; wait < 5000 && !(V32(ADC_ADM) & ADC_DONE); wait++) {}
-    if (wait == 5000) break;
-    sum += V32(ADC_ADB) & 0xfff;
+  for (pass = !volts; pass < 2; pass++) { /* 0: LEDs as they are, only for Fn+V; 1: LEDs off */
+    if (pass) {
+      /* LEDs off, so the lighting effect's load does not change the reading */
+      for (i = 0; i < LED_WORDS * 4; i += 4) {
+        V32(SAVED + i) = V32(LED_R + i);
+        V32(LED_R + i) = 0;
+      }
+      for (wait = 0; wait < SETTLE; wait++) __asm__ volatile("nop");
+    }
+    V32(ADC_ADM) = ADC_SETUP; /* again for the second pass: clears a conversion that never finished */
+    sum = 0;
+    for (i = 0; i < SAMPLES; i++) {
+      for (wait = 0; wait < 2400; wait++) __asm__ volatile("nop"); /* ADC needs 100 us after enabling; also spreads the readings over the LED scan */
+      V32(ADC_ADM) |= ADC_START;
+      for (wait = 0; wait < 5000 && !(V32(ADC_ADM) & ADC_DONE); wait++) {}
+      if (wait == 5000) break;
+      sum += V32(ADC_ADB) & 0xfff;
+    }
+    if (i < SAMPLES) sum = 0; /* failed */
+    if (volts) { /* 200 * 4096 * SAMPLES / sum hundredths of a volt, rounded; counted up, as there is no divide */
+      u32 a = 0, b = 0, c = 0, n;
+      for (n = sum; n <= 400u * 4096u * SAMPLES && a < 10; n += 2 * sum)
+        if (++c == 10) {
+          c = 0;
+          if (++b == 10) b = 0, a++;
+        }
+      V8(DIGITS + 3 - 3 * pass) = a;
+      V8(DIGITS + 4 - 3 * pass) = b;
+      V8(DIGITS + 5 - 3 * pass) = c;
+    }
   }
   V32(ADC_ADM) = 0;
   V32(AHBCLKEN) &= ~ADC_CLOCK;
-  V8(KEYS) = i < SAMPLES ? 0
-           : sum <= (last == 7 || last == 3 ? SUM_AT(HIGH_MV + RISE_MV) : SUM_AT(HIGH_MV)) ? 10
-           : sum <= (last == 3 ? SUM_AT(LOW_MV + RISE_MV) : SUM_AT(LOW_MV)) ? 7 : 3;
-  wait = V32(TIMER);
-  if (wait <= MAGIC || wait > (MAGIC | SHOW_TICKS)) V32(TIMER) = MAGIC | SHOW_TICKS;
-  /* pressed again near the end: hold for one more breathing cycle, so nothing jumps */
-  else if (wait <= (MAGIC | (SHOW_TICKS - FILL_END - BREATH))) V32(TIMER) = wait + BREATH;
+  for (i = 0; i < LED_WORDS * 4; i += 4) V32(LED_R + i) = V32(SAVED + i);
+  if (!sum || (volts && V8(DIGITS + 3) > 9)) V8(KEYS) = volts = 0; /* the bar shows the failure */
+  else if (!volts)
+    V8(KEYS) = sum <= (last == 7 || last == 3 ? SUM_AT(HIGH_MV + RISE_MV) : SUM_AT(HIGH_MV)) ? 10
+             : sum <= (last == 3 ? SUM_AT(LOW_MV + RISE_MV) : SUM_AT(LOW_MV)) ? 7 : 3;
+  V8(VOLTS) = volts;
+  V32(TIMER) = MAGIC | (volts ? VOLT_TICKS : SHOW_TICKS);
   V8(KEY_CODE) = 0;
   return 0;
 }
@@ -87,7 +127,7 @@ u32 hook_key(void) {
 void hook_render(void) {
   u32 t = V32(TIMER), i;
   /* the render briefly puts stock colours back: do it while the number row is not being loaded */
-  if (t > MAGIC && t <= (MAGIC | SHOW_TICKS))
+  if (t > MAGIC && t <= (MAGIC | VOLT_TICKS))
     for (i = 0; i < 6000 && !(SAFE_PHASES >> V8(SCAN_PHASE) & 1); i++) {}
   CALL(0xa59e);
   for (i = 0; i < 20; i += 2) {
@@ -100,18 +140,29 @@ void hook_render(void) {
 /* replaces the call at 0xe0ae, on every main-loop pass, so the speed of the
  * lighting effect does not limit the animation */
 void hook_draw(void) {
-  u32 t, age, keys, color, fade, i, c;
+  u32 t, age, keys, color, fade, i, c, volts = V8(VOLTS) == 1, digit = 10, glow = 0;
   CALL(0xa546);
   t = V32(TIMER);
-  if (t <= MAGIC || t > (MAGIC | SHOW_TICKS)) return;
+  if (t <= MAGIC || t > (MAGIC | (volts ? VOLT_TICKS : SHOW_TICKS))) return;
   t -= MAGIC;
-  age = SHOW_TICKS - t;
+  age = (volts ? VOLT_TICKS : SHOW_TICKS) - t;
   fade = age < FADE_IN ? age * (256 / FADE_IN) : t < FADE_OUT ? t : 256;
   keys = V8(KEYS);
   color = keys == 10 ? 0x00ff00 : keys == 7 ? 0xff6000 : keys == 3 ? 0xff0000 : 0x0000ff; /* blue: measurement failed */
   if (!keys) keys = 1;
+  if (volts) {
+    keys = 0;
+    for (i = 0; i < 6; i++) {
+      u32 x = age - (FADE_IN + i * DIGIT_TICKS + (i > 2 ? DIGIT_PAUSE : 0));
+      if (x >= DIGIT_LIT) continue; /* also when this digit has not started: x wraps around */
+      digit = V8(DIGITS + i);
+      digit = digit ? digit - 1 : 9; /* 0 is the last key */
+      glow = x < 32 ? x * 8 : x > DIGIT_LIT - 32 ? (DIGIT_LIT - x) * 8 : 256;
+      color = i < 3 ? 0xffffff : 0xff6000;
+    }
+  }
   for (i = 0; i < 10; i++) {
-    u32 start = FILL_START + i * FILL_STEP, level = 0, white = 0, track;
+    u32 start = FILL_START + i * FILL_STEP, level = i == digit ? glow : 0, white = 0, track;
     if (i < keys && age > start) {
       u32 x = age - start;
       level = x < 64 ? x * 4 : 256;
@@ -138,5 +189,5 @@ void hook_tick(void) {
   u32 t;
   CALL(0xe504);
   t = V32(TIMER);
-  if (t > MAGIC && t <= (MAGIC | SHOW_TICKS)) V32(TIMER) = t - 1;
+  if (t > MAGIC && t <= (MAGIC | VOLT_TICKS)) V32(TIMER) = t - 1;
 }

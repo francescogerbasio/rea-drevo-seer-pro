@@ -7,9 +7,12 @@ it works with whatever device the keyboard is connected to.
 | Keys lit | Meaning |
 | --- | --- |
 | 1 to 0, green | 3.85 V or more |
-| 1 to 7, amber | 3.65 to 3.85 V |
-| 1 to 3, red, breathing | below 3.65 V |
+| 1 to 7, amber | 3.70 to 3.85 V |
+| 1 to 3, red, breathing | below 3.70 V |
 | 1, blue | the measurement failed |
+
+**Fn+V** shows the measured voltage digit by digit: three white keys with the LEDs off, then three amber keys
+with the lighting on.
 
 ## Why
 
@@ -28,18 +31,19 @@ battery cue it ever had is an Fn key that flashes when the charge is already low
    compare that supply with its internal 2 V reference. No soldering is needed.
 5. **Drew the gauge.** The first version flashed by too fast, so it now fills key by key, holds, and
    fades back to the normal lighting.
-6. **Stopped the colour flickering.** Near a limit it could jump from amber back to green, so going back
-   up a level now needs a clearly higher voltage.
+6. **Fixed a colour that changed with the lighting effect.** A bright effect pulled the voltage down by 0.10 V.
+   The LEDs now go off for a moment while measuring, and the reading stayed the same with two effects.
 7. **Tested it** by running the stock and patched firmware side by side in an emulator, then flashed it to
    a real keyboard.
 
-The patch adds 788 bytes in unused flash and changes 15 bytes of the original firmware.
+The patch adds 1232 bytes in unused flash and changes 15 bytes of the original firmware.
 
 ## Status
 
 Working on one keyboard with firmware V1.10.
 
-- Green, amber and the animation are confirmed on the keyboard. Red is only tested in the emulator.
+- Green, the animation and Fn+V are confirmed on the keyboard. Amber was seen with an earlier version, before
+  the LEDs went off while measuring. Red is only tested in the emulator.
 - The voltage limits are estimates, not calibrated on a full discharge.
 - With the cable in, the gauge reads high.
 - Going back to the stock firmware has not been tested.

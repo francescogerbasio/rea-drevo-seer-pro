@@ -6,20 +6,25 @@ a rough level on the number row: the bar fills key by key, holds, then fades bac
 | Keys lit | Measured supply |
 | --- | --- |
 | 1 to 0, green | 3.85 V or more |
-| 1 to 7, amber | 3.65 to 3.85 V |
-| 1 to 3, red, breathing | below 3.65 V |
+| 1 to 7, amber | 3.70 to 3.85 V |
+| 1 to 3, red, breathing | below 3.70 V |
 | 1, blue | the measurement failed |
 
-- The limits are estimates for a lithium cell under load. They are not calibrated on a full discharge.
+**Fn+V** in wireless mode shows the voltage itself, one digit at a time on the number row (`3`, `8`, `7` = 3.87 V):
+three white digits measured with the LEDs off, then three amber ones measured with the lighting on. On the
+keyboard, a brighter effect moved the amber value from 3.87 to 3.77 V while the white one stayed at 3.87 V.
+
+- The limits are estimates for a lithium cell with the LEDs off. They are not calibrated on a full discharge.
+- The LEDs go off for about 12 ms while measuring, so the lighting effect's load does not change the reading.
 - After amber or red, going back up a level needs 0.06 V more than the limit, so the colour does not
   flicker near a limit. After a short charge it can therefore stay a level low.
 - With the cable in, the charger raises the voltage, so the gauge reads high.
-- In wireless mode Fn+B no longer types `b`. Wired mode is unchanged.
+- In wireless mode Fn+B no longer types `b`, and Fn+V no longer types `v`. Wired mode is unchanged.
 
 The other number-row keys show a faint white track. Pressing Fn+B again near the end holds the bar for about one more second.
 
 Status: flashed and working on one V1.10 keyboard since 2026-12-28, animation included. Green and
-amber are confirmed on hardware; red is not yet.
+Fn+V are confirmed on hardware with the current version, amber only with an earlier one, red not yet.
 
 ## How it measures
 
