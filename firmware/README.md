@@ -11,7 +11,7 @@ a rough level on the number row: the bar fills key by key, holds, then fades bac
 | 1, blue | the measurement failed |
 
 With the USB cable in, the bar is green, its last lit key pulses, and the charger-raised voltage has its own steps:
-3 keys below 3.90 V, 7 keys to 4.08 V, 10 keys above. Ten keys means late in the charge, not full.
+3 keys below 3.70 V, 7 keys to 4.05 V, 10 keys above. Ten keys means late in the charge, not full.
 
 **Fn+V** in wireless mode shows the voltage itself, one digit at a time on the number row (`3`, `8`, `7` = 3.87 V):
 three white digits measured with the LEDs off, then three amber ones measured with the lighting on. On the

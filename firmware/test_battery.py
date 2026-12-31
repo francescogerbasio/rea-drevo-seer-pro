@@ -183,7 +183,7 @@ def test_low_battery_message_shows_red():
 
 def test_charging():
     off, green = (8, 8, 8), (0, 255, 0)
-    for volts, keys in ((3.5, 3), (3.89, 3), (3.91, 7), (4.07, 7), (4.09, 10), (4.2, 10)):
+    for volts, keys in ((3.5, 3), (3.69, 3), (3.71, 7), (4.04, 7), (4.06, 10), (4.2, 10)):
         for low in (0, 1):
             m = pressed(volts, 3, cable=1, low=low)
             bright, dim = at(m, 1024), at(m, 1024 - 256)

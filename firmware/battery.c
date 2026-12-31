@@ -68,9 +68,10 @@ typedef unsigned int u32;
  * warning at 3.56 V. The steps in between are estimates. */
 #define HIGH_MV 3750
 #define LOW_MV 3550
-/* the charger raises the voltage, so the bar has its own steps with the cable in; it was flat at 4.10 V at the end */
-#define CHARGE_HIGH_MV 4080
-#define CHARGE_MID_MV 3900
+/* the charger raises the voltage, so the bar has its own steps with the cable in; it was flat at 4.10 V at the end,
+ * so the last step leaves room for drift */
+#define CHARGE_HIGH_MV 4050
+#define CHARGE_MID_MV 3700
 #define RISE_MV 60 /* extra voltage needed to go back up a level, so the colour does not flicker at a limit */
 
 /* replaces "r0 = KEY_CODE" at 0x3720; returning 0 drops the key */
