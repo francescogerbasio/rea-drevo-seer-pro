@@ -18,7 +18,7 @@ three white digits measured with the LEDs off, then three amber ones measured wi
 keyboard, a brighter effect moved the amber value from 3.87 to 3.77 V while the white one stayed at 3.87 V.
 
 - The limits come from one keyboard's white Fn+V readings: 4.10 V after a charge, and still no low-battery warning at 3.56 V.
-  The steps in between are estimates, and so are the first two charging steps.
+  The steps in between are estimates, and so are the charging steps.
 - The LEDs go off for about 12 ms while measuring, so the lighting effect's load does not change the reading.
 - After amber or red, going back up a level needs 0.06 V more than the limit, so the colour does not
   flicker near a limit. After a short charge it can therefore stay a level low.
@@ -27,8 +27,8 @@ keyboard, a brighter effect moved the amber value from 3.87 to 3.77 V while the 
 The other number-row keys show a faint white track. Pressing Fn+B again near the end holds the bar for about one more second.
 
 Status: flashed and working on one V1.10 keyboard since 2026-12-28, animation included. Green, amber, red
-and Fn+V are confirmed on hardware with the earlier limits (3.85 and 3.70 V). The charging bar is
-confirmed too. The change points of the current limits are not confirmed on hardware yet.
+and Fn+V are confirmed on hardware with the earlier limits (3.85 and 3.70 V). The final build,
+with the charging bar, is confirmed too; the change points of its limits were only tested in the emulator.
 
 ## How it measures
 

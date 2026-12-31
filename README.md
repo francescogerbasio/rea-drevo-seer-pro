@@ -4,13 +4,22 @@ A firmware patch that makes the Drevo Seer PRO wireless keyboard show its batter
 Press **Fn+B** in wireless mode and the number row fills up like a bar. No app or driver is needed, so
 it works with whatever device the keyboard is connected to.
 
-| Keys lit | Meaning |
+On battery:
+
+| Keys lit | Voltage |
 | --- | --- |
 | 1 to 0, green | 3.75 V or more |
 | 1 to 7, amber | 3.55 to 3.75 V |
-| 1 to 3, red, breathing | below 3.55 V, or the Fn key is flashing |
-| 3, 7 or 10 keys, green, last one pulsing | cable in: early, middle or late in the charge |
+| 1 to 3, red, breathing | below 3.55 V, or whenever the Fn key is flashing |
 | 1, blue | the measurement failed |
+
+With the USB cable in and the switch ON, the bar is green and its last lit key pulses:
+
+| Keys lit | Charging stage |
+| --- | --- |
+| 1 to 3 | early, below 3.70 V |
+| 1 to 7 | middle, 3.70 to 4.05 V |
+| 1 to 0 | late, 4.05 V or more |
 
 **Fn+V** shows the measured voltage digit by digit: three white keys with the LEDs off, then three amber keys
 with the lighting on.
@@ -34,21 +43,30 @@ battery cue it ever had is an Fn key that flashes when the charge is already low
    fades back to the normal lighting.
 6. **Fixed a colour that changed with the lighting effect.** A bright effect pulled the voltage down by 0.10 V.
    The LEDs now go off for a moment while measuring, and the reading stayed the same with two effects.
-7. **Tested it** by running the stock and patched firmware side by side in an emulator, then flashed it to
+7. **Set the limits from real use.** We logged the voltage over two days on battery, down to 3.56 V, and through
+   the end of a charge, where it levelled off at 4.10 V.
+8. **Added the charging bar.** The stock firmware already flashes the Space bar when the cable goes in or out, so
+   the gauge reads the same signal.
+9. **Tested it** by running the stock and patched firmware side by side in an emulator, then flashed it to
    a real keyboard.
 
 The patch adds 1328 bytes in unused flash and changes 14 bytes of the original firmware.
 
 ## Status
 
-Working on one keyboard with firmware V1.10.
+Finished, and working on one keyboard with firmware V1.10. The bar, the charging bar and Fn+V are confirmed on it.
+Amber and red were seen there with earlier limits; the exact points where the current limits change were only
+tested in the emulator.
 
-- Green, amber, red, the animation and Fn+V are confirmed on the keyboard with earlier limits (3.85 and 3.70 V).
-- The charging bar is confirmed on the keyboard too. The change points of the current limits are only tested in the
-  emulator so far.
-- The limits come from one keyboard: it read 4.10 V after a charge and still gave no low-battery warning at
-  3.56 V. The steps in between are estimates.
-- The charging bar shows a rough stage. It cannot tell when the battery is full.
+Good to know:
+
+- The limits come from one keyboard and are approximate. The battery was never run below 3.56 V, and the Fn key
+  never flashed during the test.
+- The bar cannot tell when the battery is full. While charging, Fn+V staying at its highest value (about 4.10 V
+  here) means it is full or very close.
+- The charger raises the voltage, so charging has its own steps. A battery at about 3.75 to 3.90 V can drop from ten keys to
+  seven when the cable goes in. No charge is lost.
+- Fn+B and Fn+V only work in wireless mode (switch ON).
 - Going back to the stock firmware has not been tested.
 
 **Flash at your own risk.** A bad flash can leave the keyboard unusable, and flashing erases its saved
