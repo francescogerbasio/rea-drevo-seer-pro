@@ -15,6 +15,8 @@ typedef unsigned int u32;
 #define FN_HELD 0x2000014c
 #define KEY_DOWN 0x2000014d
 #define WIRELESS 0x200001e4
+#define INPUTS 0x2000015c /* debounced; bit 1 = USB cable in (P2.15 low) */
+#define LOW_BATTERY 0x200001e0 /* set while the module reports a low battery, makes Fn flash */
 #define LED_R 0x20000968
 #define LED_G 0x20000a64
 #define LED_B 0x20000b60
@@ -24,6 +26,7 @@ typedef unsigned int u32;
  * The magic half keeps power-on garbage from lighting the gauge. */
 #define TIMER 0x200015b0
 #define KEYS 0x200015b4 /* how many keys to light, 0 = measurement failed; kept as the last level */
+#define CHARGING 0x40 /* added to KEYS when the cable is in */
 #define BACKGROUND 0x200015b8 /* stock colours of keys 1..0: ten u16 each for R, G, B */
 #define SAVED 0x20001600 /* copy of the LED buffers while the LEDs are off, up to 0x200018f4 */
 #define LED_WORDS 189 /* the R, G and B buffers are contiguous: 3 * 126 u16 */
@@ -61,9 +64,13 @@ typedef unsigned int u32;
 #define SETTLE 48000 /* loops, 4 to 5 ms: a full LED scan (2.3 ms), then time for the voltage to recover */
 /* sum of all readings at a given supply voltage; a lower sum is a higher voltage */
 #define SUM_AT(mv) (SAMPLES * 2000u * 4096u / (mv))
-/* estimated for a lithium cell with the LEDs off, not calibrated on a full discharge */
-#define HIGH_MV 3850
-#define LOW_MV 3700
+/* With the LEDs off this keyboard read 4.10 V after a charge and still ran without a low-battery
+ * warning at 3.56 V. The steps in between are estimates. */
+#define HIGH_MV 3750
+#define LOW_MV 3550
+/* the charger raises the voltage, so the bar has its own steps with the cable in; it was flat at 4.10 V at the end */
+#define CHARGE_HIGH_MV 4080
+#define CHARGE_MID_MV 3900
 #define RISE_MV 60 /* extra voltage needed to go back up a level, so the colour does not flicker at a limit */
 
 /* replaces "r0 = KEY_CODE" at 0x3720; returning 0 drops the key */
@@ -115,7 +122,9 @@ u32 hook_key(void) {
   for (i = 0; i < LED_WORDS * 4; i += 4) V32(LED_R + i) = V32(SAVED + i);
   if (!sum || (volts && V8(DIGITS + 3) > 9)) V8(KEYS) = volts = 0; /* the bar shows the failure */
   else if (!volts)
-    V8(KEYS) = sum <= (last == 7 || last == 3 ? SUM_AT(HIGH_MV + RISE_MV) : SUM_AT(HIGH_MV)) ? 10
+    V8(KEYS) = V8(INPUTS) & 2 ? CHARGING | (sum <= SUM_AT(CHARGE_HIGH_MV) ? 10 : sum <= SUM_AT(CHARGE_MID_MV) ? 7 : 3)
+             : V8(LOW_BATTERY) ? 3
+             : sum <= (last == 7 || last == 3 ? SUM_AT(HIGH_MV + RISE_MV) : SUM_AT(HIGH_MV)) ? 10
              : sum <= (last == 3 ? SUM_AT(LOW_MV + RISE_MV) : SUM_AT(LOW_MV)) ? 7 : 3;
   V8(VOLTS) = volts;
   V32(TIMER) = MAGIC | (volts ? VOLT_TICKS : SHOW_TICKS);
@@ -140,7 +149,7 @@ void hook_render(void) {
 /* replaces the call at 0xe0ae, on every main-loop pass, so the speed of the
  * lighting effect does not limit the animation */
 void hook_draw(void) {
-  u32 t, age, keys, color, fade, i, c, volts = V8(VOLTS) == 1, digit = 10, glow = 0;
+  u32 t, age, keys, charging, color, fade, i, c, volts = V8(VOLTS) == 1, digit = 10, glow = 0;
   CALL(0xa546);
   t = V32(TIMER);
   if (t <= MAGIC || t > (MAGIC | (volts ? VOLT_TICKS : SHOW_TICKS))) return;
@@ -148,7 +157,9 @@ void hook_draw(void) {
   age = (volts ? VOLT_TICKS : SHOW_TICKS) - t;
   fade = age < FADE_IN ? age * (256 / FADE_IN) : t < FADE_OUT ? t : 256;
   keys = V8(KEYS);
-  color = keys == 10 ? 0x00ff00 : keys == 7 ? 0xff6000 : keys == 3 ? 0xff0000 : 0x0000ff; /* blue: measurement failed */
+  charging = keys & CHARGING;
+  keys &= ~CHARGING;
+  color = keys == 10 || charging ? 0x00ff00 : keys == 7 ? 0xff6000 : keys == 3 ? 0xff0000 : 0x0000ff; /* blue: measurement failed */
   if (!keys) keys = 1;
   if (volts) {
     keys = 0;
@@ -168,7 +179,7 @@ void hook_draw(void) {
       level = x < 64 ? x * 4 : 256;
       level = level * level >> 8; /* the eye is more sensitive to dim light */
       if (x < 128) white = 128 - x; /* each key arrives pale, then settles */
-      if (keys == 3) { /* low: breathe */
+      if (charging ? i == keys - 1 : keys == 3) { /* charging: the last key breathes; low: all of them */
         u32 p = age >> 1 & 255;
         level = level * (256 - (p < 128 ? p : 255 - p)) >> 8;
       }

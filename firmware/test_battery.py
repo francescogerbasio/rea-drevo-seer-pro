@@ -49,11 +49,13 @@ class Mcu:
 LEDS, LIGHTS = 0x20000968, bytes(range(1, 253)) * 3  # all colour buffers, and a pattern with every LED on
 
 
-def pressed(volts, last=0, code=5, lit=None):
+def pressed(volts, last=0, code=5, lit=None, cable=0, low=0):
     """Fn+B (or `code`) in wireless mode with the supply at `volts`, or at `lit` while any LED is on.
-    None = the ADC never answers. `last` = keys lit last time."""
+    None = the ADC never answers. `last` = keys lit last time.
+    `cable` = USB cable in, `low` = the module reported a low battery."""
     m, busy, m.starts, m.dark = Mcu(NEW), [], 0, []
     m.set(0x4005E000, 0x0F, 0x10, 0, 1); m.set(0x200001E4, 1); m.set(0x200001D3, 1); m.set(0x200015B4, last); m.set(LEDS, *LIGHTS)
+    m.set(0x2000015C, 1 | cable << 1); m.set(0x200001E0, low)
     def write(u, t, a, n, v, d):  # a result needs clock on, ADC already enabled, then start
         if v & 0x40:
             assert u.mem_read(0x4005E001, 1)[0] & 8 and int.from_bytes(u.mem_read(0x40026000, 4), "little") & ~0x20 == v & ~0x60 == 0x18D90
@@ -93,8 +95,8 @@ def at(m, age, bg=0):
 
 def test_gauge():
     off, red, amber, green, blue = (8, 8, 8), (255, 0, 0), (255, 0x60, 0), (0, 255, 0), (0, 0, 255)
-    for volts, want in ((4.2, [green] * 10), (3.86, [green] * 10), (3.84, [amber] * 7 + [off] * 3), (3.71, [amber] * 7 + [off] * 3),
-                        (3.69, [red] * 3 + [off] * 7), (3.2, [red] * 3 + [off] * 7), (None, [blue] + [off] * 9)):
+    for volts, want in ((4.2, [green] * 10), (3.76, [green] * 10), (3.74, [amber] * 7 + [off] * 3), (3.56, [amber] * 7 + [off] * 3),
+                        (3.54, [red] * 3 + [off] * 7), (3.2, [red] * 3 + [off] * 7), (None, [blue] + [off] * 9)):
         m = pressed(volts)
         assert at(m, 1024) == want, (volts, m.row())  # held, breathing at its peak
         m.set(0x200015B0, *(0xBA770000 | 1750).to_bytes(4, "little"))
@@ -117,7 +119,7 @@ def test_leds_are_off_while_measuring():
 
 
 def test_press_while_showing_does_not_measure():
-    m = pressed(3.81); n = m.starts; m.set(0x200015B0, *(0xBA770000 | 1300).to_bytes(4, "little"))
+    m = pressed(3.70); n = m.starts; m.set(0x200015B0, *(0xBA770000 | 1300).to_bytes(4, "little"))
     m.key(5, 1, 1)
     assert m.starts == n and m.get(0x200015B4) == b"\x07"
 
@@ -165,12 +167,48 @@ def test_switching_between_bar_and_voltage():
 
 def test_level_does_not_flicker():
     """After amber or red, going back up needs a clearly higher voltage; going down does not."""
-    for last, volts, want in ((7, 3.86, 7), (7, 3.90, 7), (7, 3.92, 10), (7, 3.69, 3),
-                              (3, 3.71, 3), (3, 3.75, 3), (3, 3.77, 7), (3, 3.90, 7), (3, 3.92, 10),
-                              (10, 3.86, 10), (10, 3.84, 7), (10, 3.69, 3),
-                              (0xA5, 3.86, 10), (0xA5, 3.84, 7), (0xA5, 3.71, 7)):  # power-on garbage
+    for last, volts, want in ((7, 3.76, 7), (7, 3.80, 7), (7, 3.82, 10), (7, 3.54, 3),
+                              (3, 3.56, 3), (3, 3.60, 3), (3, 3.62, 7), (3, 3.80, 7), (3, 3.82, 10),
+                              (10, 3.76, 10), (10, 3.74, 7), (10, 3.54, 3),
+                              (0xA5, 3.76, 10), (0xA5, 3.74, 7), (0xA5, 3.56, 7)):  # power-on garbage
         assert pressed(volts, last).get(0x200015B4) == bytes([want]), (last, volts)
     assert pressed(None, 7).get(0x200015B4) == b"\0"
+
+
+def test_low_battery_message_shows_red():
+    """While the module reports a low battery (Fn flashing), the bar is red at any voltage."""
+    for volts in (3.5, 3.7, 4.1): assert pressed(volts, 10, low=1).get(0x200015B4) == b"\x03", volts
+    assert pressed(None, 10, low=1).get(0x200015B4) == b"\0"
+
+
+def test_charging():
+    off, green = (8, 8, 8), (0, 255, 0)
+    for volts, keys in ((3.5, 3), (3.89, 3), (3.91, 7), (4.07, 7), (4.09, 10), (4.2, 10)):
+        for low in (0, 1):
+            m = pressed(volts, 3, cable=1, low=low)
+            bright, dim = at(m, 1024), at(m, 1024 - 256)
+            assert bright == [green] * keys + [off] * (10 - keys), (volts, bright)
+            assert dim[:keys - 1] == [green] * (keys - 1) and dim[keys - 1][1] < 140, (volts, dim)  # only the last key pulses
+    assert at(pressed(None, 3, cable=1), 1024)[0] == (0, 0, 255)
+    m = pressed(4.1, 3, cable=1); m.set(0x2000015C, 1); m.set(0x200015B0, 0, 0, 0, 0); m.key(5, 1, 1)
+    assert m.get(0x200015B4) == b"\x0a"  # unplugged: back to the normal levels
+    assert m.starts == 64 and at(m, 1024 - 256) == [green] * 10  # steady
+    m = pressed(4.1, 7, V, cable=1); assert "".join(k for k, _ in shown(m)) == "410410"  # Fn+V unchanged
+    for t, want in ((726, 1238), (300, 812)):  # pressing again near the end holds without a jump
+        m = pressed(3.95, cable=1); m.set(0x200015B0, *(0xBA770000 | t).to_bytes(4, "little")); m.key(5, 1, 1)
+        assert m.get(0x200015B0, 4) == (0xBA770000 | want).to_bytes(4, "little"), t
+    m = pressed(3.95, cable=1); assert at(m, 1750 - 300) == at(m, 1750 - 812)
+    frames = [at(m, a, 200) for a in range(1750)]
+    assert max(abs(x - y) for f, g in zip(frames, frames[1:]) for k, l in zip(f, g) for x, y in zip(k, l)) <= 12
+
+
+def test_cable_input():
+    """The stock code debounces P2.15 (low = cable in) into bit 1 of 0x2000015c, which the gauge reads."""
+    m = Mcu(NEW); m.set(0x200001E4, 1)
+    for high in (0, 1, 0):
+        m.set(0x40048001, high << 7)
+        for _ in range(12): m.run(0x1E4C)
+        assert m.get(0x2000015C) == bytes([1 if high else 3])
 
 
 def test_animation():
@@ -217,6 +255,7 @@ def attempt(m, *k):
 
 if __name__ == "__main__":
     for f in (test_fn_b_measures_and_drops_key, test_wired_mode_matches_stock, test_gauge, test_leds_are_off_while_measuring, test_press_while_showing_does_not_measure,
-              test_fn_v_shows_the_voltage, test_switching_between_bar_and_voltage, test_level_does_not_flicker, test_animation, test_same_as_stock_otherwise):
+              test_fn_v_shows_the_voltage, test_switching_between_bar_and_voltage, test_level_does_not_flicker,
+              test_low_battery_message_shows_red, test_charging, test_cable_input, test_animation, test_same_as_stock_otherwise):
         f(); print("ok", f.__name__)
     print("key comparisons:", SEEN)
